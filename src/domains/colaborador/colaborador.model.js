@@ -41,10 +41,12 @@ const ColaboradorSchema = new mongoose.Schema({
       'criando_tarefa_unidades',  // Para definir quartos/unidades
       'criando_tarefa_fase',      // Para definir fase (calhas/cortinados/etc)
       'criando_tarefa_confirmacao', // ✅ NOVO: Para confirmar antes de criar
-      
+
       'gerenciando_tarefa_ativa', // ✅ CRÍTICO: Estado para gerenciar tarefa após pegar do POOL
       'selecionando_minha_tarefa', // ✅ CRÍTICO: Estado para selecionar tarefa pessoal
-      
+      'editando_tarefa',
+      'excluindo_tarefa',
+
       'cadastrando_colab_nome',
       'cadastrando_colab_telefone',
       'cadastrando_colab_tipo',
@@ -57,6 +59,7 @@ const ColaboradorSchema = new mongoose.Schema({
       'relatando_problema_descricao',
       'relatando_problema_foto',
       'vendo_problemas',
+      'gerenciando_problemas',
       'gerenciando_tarefa_ativa' // ✅ NOVO ESTADO
     ],
     default: 'novo'
@@ -88,6 +91,9 @@ const ColaboradorSchema = new mongoose.Schema({
   tempTarefasIds: [{ type: String }],
   tempTarefaSelecionadaId: { type: String },
   tempIndicesPorTarefa: { type: mongoose.Schema.Types.Mixed },
+  tempOperacaoTarefa: { type: String },
+  tempFiltroTarefaAndar: { type: Number },
+  tempFiltroTarefaFase: { type: String },
 
   // Temporários para criação de novo colaborador
   tempNovoNome: { type: String },
@@ -98,6 +104,8 @@ const ColaboradorSchema = new mongoose.Schema({
   // Temporários para problemas
   tempDescricaoProblema: { type: String },
   tempProblemasIds: [{ type: String }],
+  tempProblemaSelecionadoId: { type: String },
+  tempProblemaFiltroStatus: { type: String },
 
   ultimoAcesso: { type: Date, default: Date.now }
 }, {
@@ -123,17 +131,44 @@ ColaboradorSchema.pre('save', function(next) {
   }
   
   // ✅ CORRIGIDO: Se mudou de estado e não está mais criando tarefa, limpar dados temporários de tarefa
-  if (this.isModified('etapaCadastro') && 
+  if (this.isModified('etapaCadastro') &&
       !this.etapaCadastro.startsWith('criando_tarefa_')) {
     this.tempTituloTarefa = undefined;
     this.tempDescricaoTarefa = undefined;
     this.tempPrazoTarefa = undefined;
     this.tempColaboradoresDisponiveis = undefined;
-    
+
     // ✅ NOVOS CAMPOS NA LIMPEZA:
     this.tempUnidadesTarefa = undefined;
     this.tempFaseTarefa = undefined;
     this.tempPrazoTarefaFinal = undefined;
+  }
+
+  if (this.isModified('etapaCadastro')) {
+    const estadosPersistemFiltros = [
+      'ver_tarefas',
+      'gerenciando_tarefa_ativa',
+      'selecionando_minha_tarefa',
+      'editando_tarefa',
+      'excluindo_tarefa'
+    ];
+
+    if (!estadosPersistemFiltros.includes(this.etapaCadastro)) {
+      this.tempFiltroTarefaAndar = undefined;
+      this.tempFiltroTarefaFase = undefined;
+    }
+
+    const estadosOperacaoTarefa = [
+      'ver_tarefas',
+      'gerenciando_tarefa_ativa',
+      'selecionando_minha_tarefa',
+      'editando_tarefa',
+      'excluindo_tarefa'
+    ];
+
+    if (!estadosOperacaoTarefa.includes(this.etapaCadastro)) {
+      this.tempOperacaoTarefa = undefined;
+    }
   }
   
   // Se mudou de estado e não está mais cadastrando colaborador, limpar dados temporários
@@ -146,9 +181,13 @@ ColaboradorSchema.pre('save', function(next) {
   }
   
   // Se mudou de estado e não está mais relatando problema, limpar dados temporários
-  if (this.isModified('etapaCadastro') && 
-      !this.etapaCadastro.startsWith('relatando_problema_')) {
+  if (this.isModified('etapaCadastro') &&
+      !this.etapaCadastro.startsWith('relatando_problema_') &&
+      this.etapaCadastro !== 'gerenciando_problemas') {
     this.tempDescricaoProblema = undefined;
+    this.tempProblemasIds = undefined;
+    this.tempProblemaSelecionadoId = undefined;
+    this.tempProblemaFiltroStatus = undefined;
   }
   
   next();
@@ -177,9 +216,10 @@ ColaboradorSchema.methods.estaEmFluxo = function() {
     // ✅ INCLUIR NOVOS ESTADOS NO FLUXO:
     'criando_tarefa_unidades', 'criando_tarefa_fase', 'criando_tarefa_confirmacao',
     'gerenciando_tarefa_ativa', // ✅ CRÍTICO: Adicionar aqui também!
-    
+    'editando_tarefa', 'excluindo_tarefa',
+
     'cadastrando_colab_nome', 'cadastrando_colab_telefone', 'cadastrando_colab_tipo', 'cadastrando_colab_funcao',
-    'relatando_problema_descricao', 'relatando_problema_foto',
+    'relatando_problema_descricao', 'relatando_problema_foto', 'gerenciando_problemas',
     'coletando_nome' // ✅ INCLUIR ESTADO DE COLETA DE NOME
   ];
   

@@ -9,7 +9,20 @@ const ProblemaSchema = new mongoose.Schema({
   status: { type: String, enum: ['aberto', 'em_analise', 'resolvido'], default: 'aberto' },
   fotoUrl: { type: String },
   fotoPublicId: { type: String },
-  dataRelato: { type: Date, default: Date.now }
+  dataRelato: { type: Date, default: Date.now },
+  respostasEscritorio: [{
+    autor: { type: String, default: 'Escritório' },
+    mensagem: { type: String, required: true },
+    status: { type: String, enum: ['aberto', 'em_analise', 'resolvido', 'informativo'], default: 'em_analise' },
+    criadoEm: { type: Date, default: Date.now }
+  }],
+  historico: [{
+    tipo: { type: String, enum: ['relato', 'status', 'resposta', 'anotacao'], default: 'anotacao' },
+    autor: { type: String },
+    mensagem: { type: String },
+    status: { type: String },
+    criadoEm: { type: Date, default: Date.now }
+  }]
 }, {
   timestamps: true
 });

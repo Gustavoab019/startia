@@ -9,6 +9,8 @@ const estadoVerTarefas = require('./tarefa/estadoVerTarefas');
 const estadoCriandoTarefa = require('./tarefa/estadoCriandoTarefa');
 const estadoGerenciandoTarefa = require('./tarefa/estadoGerenciandoTarefa'); // ✅ NOVO IMPORT
 const estadoSelecionandoMinhaTarefa = require('./tarefa/estadoSelecionandoMinhaTarefa'); // ✅ NOVO IMPORT
+const estadoEditandoTarefa = require('./tarefa/estadoEditandoTarefa');
+const estadoExcluindoTarefa = require('./tarefa/estadoExcluindoTarefa');
 const estadoCadastrarColaborador = require('./colaborador/estadoCadastrarColaborador');
 const estadoVerColaboradores = require('./colaborador/estadoVerColaboradores');
 const estadoRegistrarPresenca = require('./presenca/estadoRegistrarPresenca');
@@ -124,6 +126,7 @@ Digite "menu" para continuar ou qualquer outra opção.`,
       'relatando_problema_descricao', 'relatando_problema_foto',
       'gerenciando_tarefa_ativa', // ✅ NOVO ESTADO ADICIONADO
       'selecionando_minha_tarefa', // ✅ NOVO ESTADO ADICIONADO
+      'editando_tarefa', 'excluindo_tarefa', 'gerenciando_problemas',
       'coletando_nome'
     ];
     
@@ -157,6 +160,14 @@ Digite "menu" para continuar ou qualquer outra opção.`,
       } else if (colaborador.etapaCadastro === 'selecionando_minha_tarefa') {
         // ✅ NOVO: Limpeza para seleção de tarefa
         colaborador.tempTarefasIds = undefined;
+      } else if (colaborador.etapaCadastro === 'editando_tarefa' || colaborador.etapaCadastro === 'excluindo_tarefa') {
+        colaborador.tempOperacaoTarefa = undefined;
+        colaborador.tempTarefaSelecionadaId = undefined;
+        colaborador.subEstado = undefined;
+      } else if (colaborador.etapaCadastro === 'gerenciando_problemas') {
+        colaborador.tempProblemasIds = undefined;
+        colaborador.tempProblemaSelecionadoId = undefined;
+        colaborador.subEstadoProblema = undefined;
       }
       
       // Salvar as alterações
@@ -228,6 +239,8 @@ Vamos começar?
     colaborador.tempTarefaSelecionadaId = undefined;
     colaborador.tempIndicesPorTarefa = undefined;
     colaborador.tempProblemasIds = undefined;
+    colaborador.tempOperacaoTarefa = undefined;
+    colaborador.tempProblemaSelecionadoId = undefined;
     await colaborador.save();
     
     // Buscar resumo contextual
@@ -355,8 +368,16 @@ ${saudacao} Conte-nos o que está acontecendo.
           resposta: await gerarResumoContextual(colaborador, 'menu'),
           etapaNova: 'menu'
         };
+      } else if (comando === 'editar' || comando === 'editar tarefa' || comando === 'e') {
+        colaborador.tempOperacaoTarefa = 'editar';
+        await colaborador.save();
+        return await estadoVerTarefas(colaborador);
+      } else if (['excluir', 'deletar', 'remover tarefa', 'd'].includes(comando)) {
+        colaborador.tempOperacaoTarefa = 'excluir';
+        await colaborador.save();
+        return await estadoVerTarefas(colaborador);
       }
-      
+
       return await estadoMenu(colaborador, mensagemTexto);
 
     // ===== ESTADOS DE CRIAÇÃO DE OBRA =====
@@ -407,6 +428,12 @@ ${saudacao} Conte-nos o que está acontecendo.
     // ✅ NOVO ESTADO: SELECIONANDO MINHA TAREFA
     case 'selecionando_minha_tarefa':
       return await estadoSelecionandoMinhaTarefa(colaborador, mensagemTexto);
+
+    case 'editando_tarefa':
+      return await estadoEditandoTarefa(colaborador, mensagemTexto);
+
+    case 'excluindo_tarefa':
+      return await estadoExcluindoTarefa(colaborador, mensagemTexto);
 
     case 'criando_tarefa_titulo':
     case 'criando_tarefa_descricao':
@@ -469,6 +496,9 @@ ${saudacao} Conte-nos o que está acontecendo.
       return await estadoRelatandoProblema(colaborador, mensagemTexto, contexto);
       
     case 'vendo_problemas':
+      return await estadoVerProblemas(colaborador, mensagemTexto);
+
+    case 'gerenciando_problemas':
       return await estadoVerProblemas(colaborador, mensagemTexto);
 
     // ===== FALLBACK DE SEGURANÇA =====

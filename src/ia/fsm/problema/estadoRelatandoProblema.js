@@ -123,7 +123,9 @@ O responsável foi notificado automaticamente.
 1️⃣ Marcar como concluída
 2️⃣ Reportar outro problema
 3️⃣ Ver mais tarefas
-0️⃣ Voltar ao menu`;
+0️⃣ Voltar ao menu
+
+👀 Use "10" ou "g" para acompanhar respostas do escritório.`;
          
          etapaNova = 'gerenciando_tarefa_ativa';
        } else {
@@ -142,10 +144,10 @@ ${fotoUrl ? '📸 Foto: Anexada\n' : ''}🏗️ Obra: ${obraAtiva.nome}
 O responsável foi notificado.
 
 ⚠️ Sua tarefa anterior não foi encontrada. Voltando ao menu principal.`;
-         etapaNova = 'menu';
-       }
-     } else {
-       // Fluxo normal - voltar ao menu
+        etapaNova = 'menu';
+      }
+    } else {
+      // Fluxo normal - voltar ao menu
        colaborador.tempDescricaoProblema = undefined;
        colaborador.subEstado = undefined;
        colaborador.tempEstadoAnterior = undefined;
@@ -161,7 +163,9 @@ O responsável foi notificado automaticamente.
 🎯 *Próximos passos:*
 3️⃣ Ver suas tarefas
 🔟 Ver todos os problemas
-0️⃣ Voltar ao menu`;
+0️⃣ Voltar ao menu
+
+👀 Use "10" ou "g" para ver respostas do escritório.`;
        
        etapaNova = 'menu';
      }

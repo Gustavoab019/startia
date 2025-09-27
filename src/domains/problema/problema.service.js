@@ -1,6 +1,5 @@
 // src/domains/problema/problema.service.js
 const Problema = require('./problema.model');
-const mongoose = require('mongoose');
 const Colaborador = require('../colaborador/colaborador.model');
 const { uploadImageToS3 } = require('../../services/s3.service'); // Mantemos isso para compatibilidade
 
@@ -43,7 +42,24 @@ async function criarProblema(dados) {
     fotoUrl: urlFinal,
     fotoPublicId: publicIdFinal
   });
-  
+
+  const autorDescricao = relator.nome || relator.telefone || 'Colaborador';
+  problema.historico.push({
+    tipo: 'relato',
+    autor: autorDescricao,
+    mensagem: descricao,
+    status: 'aberto'
+  });
+
+  if (fotoUrl) {
+    problema.historico.push({
+      tipo: 'anotacao',
+      autor: autorDescricao,
+      mensagem: 'Foto anexada ao relato',
+      status: 'aberto'
+    });
+  }
+
   await problema.save();
   return problema;
 }
@@ -82,7 +98,8 @@ async function obterProblema(problemaId) {
     // Agora, obtenha o problema com população
     const problema = await Problema.findById(problemaId)
       .populate('relator', 'nome telefone')
-      .populate('obra', 'nome');
+      .populate('obra', 'nome')
+      .populate('tarefa', 'titulo unidade fase andar');
     
     if (problema) {
       console.log('🔍 Problema encontrado:', problemaId);
@@ -123,17 +140,91 @@ async function obterProblema(problemaId) {
 /**
  * Atualiza o status de um problema
  */
-async function atualizarStatusProblema(problemaId, status) {
+async function atualizarStatusProblema(problemaId, status, contexto = {}) {
+  const update = {
+    $set: { status }
+  };
+
+  const historicoEntrada = (contexto && (contexto.mensagem || contexto.autor))
+    ? {
+        tipo: 'status',
+        autor: contexto.autor,
+        mensagem: contexto.mensagem,
+        status,
+        criadoEm: new Date()
+      }
+    : null;
+
+  if (historicoEntrada) {
+    update.$push = { historico: historicoEntrada };
+  }
+
   return await Problema.findByIdAndUpdate(
-    problemaId, 
-    { status }, 
+    problemaId,
+    update,
     { new: true }
   );
+}
+
+async function registrarHistoricoProblema(problemaId, entrada) {
+  const historicoEntrada = {
+    tipo: entrada?.tipo || 'anotacao',
+    autor: entrada?.autor,
+    mensagem: entrada?.mensagem,
+    status: entrada?.status,
+    criadoEm: entrada?.criadoEm || new Date()
+  };
+
+  return await Problema.findByIdAndUpdate(
+    problemaId,
+    { $push: { historico: historicoEntrada } },
+    { new: true }
+  );
+}
+
+async function registrarRespostaEscritorio(problemaId, resposta) {
+  const entrada = {
+    autor: resposta?.autor || 'Escritório',
+    mensagem: resposta?.mensagem || '',
+    status: resposta?.status || 'em_analise',
+    criadoEm: resposta?.criadoEm || new Date()
+  };
+
+  return await Problema.findByIdAndUpdate(
+    problemaId,
+    {
+      $push: {
+        respostasEscritorio: entrada,
+        historico: {
+          tipo: 'resposta',
+          autor: entrada.autor,
+          mensagem: entrada.mensagem,
+          status: entrada.status,
+          criadoEm: entrada.criadoEm
+        }
+      }
+    },
+    { new: true }
+  );
+}
+
+async function listarRespostasProblema(problemaId) {
+  const problema = await Problema.findById(problemaId).select('respostasEscritorio');
+  return problema?.respostasEscritorio || [];
+}
+
+async function listarHistoricoProblema(problemaId) {
+  const problema = await Problema.findById(problemaId).select('historico');
+  return problema?.historico || [];
 }
 
 module.exports = {
   criarProblema,
   listarProblemasPorObra,
   obterProblema,
-  atualizarStatusProblema
+  atualizarStatusProblema,
+  registrarHistoricoProblema,
+  registrarRespostaEscritorio,
+  listarRespostasProblema,
+  listarHistoricoProblema
 };
