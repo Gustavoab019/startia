@@ -3,6 +3,8 @@
 const Tarefa = require('../../../domains/tarefa/tarefa.model');
 const Problema = require('../../../domains/problema/problema.model');
 const mongoose = require('mongoose');
+const estadoEditandoTarefa = require('./estadoEditandoTarefa');
+const estadoExcluindoTarefa = require('./estadoExcluindoTarefa');
 
 module.exports = async function estadoVerTarefas(colaborador, mensagem) {
  try {
@@ -21,8 +23,35 @@ module.exports = async function estadoVerTarefas(colaborador, mensagem) {
      };
    }
 
-   // ✅ BUSCAR TODAS AS TAREFAS DA OBRA
-   const todasTarefas = await Tarefa.find({ obra: obraId }).sort({ andar: 1, unidade: 1 });
+  // ✅ BUSCAR TODAS AS TAREFAS DA OBRA
+  const todasTarefas = await Tarefa.find({ obra: obraId }).sort({ andar: 1, unidade: 1 });
+
+  const filtroAndar = typeof colaborador.tempFiltroTarefaAndar === 'number'
+    ? colaborador.tempFiltroTarefaAndar
+    : (colaborador.tempFiltroTarefaAndar ?? null);
+  const filtroFase = colaborador.tempFiltroTarefaFase
+    ? colaborador.tempFiltroTarefaFase.toLowerCase()
+    : null;
+
+  const tarefasFiltradas = todasTarefas.filter(tarefa => {
+    const andarMatch = filtroAndar === null || filtroAndar === undefined
+      ? true
+      : (tarefa.andar ?? null) === filtroAndar;
+
+    const faseMatch = filtroFase
+      ? (tarefa.fase || '').toLowerCase() === filtroFase
+      : true;
+
+    return andarMatch && faseMatch;
+  });
+
+  const filtrosAtivos = [];
+  if (filtroAndar !== null && filtroAndar !== undefined) {
+    filtrosAtivos.push(`${filtroAndar}º andar`);
+  }
+  if (filtroFase) {
+    filtrosAtivos.push(`fase ${capitalizar(filtroFase)}`);
+  }
    
    if (!todasTarefas.length) {
      return {
@@ -36,38 +65,98 @@ Digite "5" para cadastrar uma nova tarefa.`,
    // ✅ PROCESSAR COMANDOS ESPECIAIS
    if (mensagem) {
      const cmd = mensagem.toLowerCase().trim();
+
+     const matchAndar = cmd.match(/^andar\s*[:=]?\s*(\d+)/);
+     if (matchAndar) {
+       const novoAndar = parseInt(matchAndar[1], 10);
+       if (Number.isNaN(novoAndar)) {
+         return {
+           resposta: '⚠️ Informe um número válido para o andar (ex: "andar 2").',
+           etapaNova: 'ver_tarefas'
+         };
+       }
+
+       colaborador.tempFiltroTarefaAndar = novoAndar;
+       await colaborador.save();
+       return await estadoVerTarefas(colaborador);
+     }
+
+     if (cmd === 'andar' || cmd === 'todos os andares') {
+       colaborador.tempFiltroTarefaAndar = undefined;
+       await colaborador.save();
+       return await estadoVerTarefas(colaborador);
+     }
+
+     const matchFase = cmd.match(/^fase\s*[:=]?\s*(.+)$/);
+     if (matchFase) {
+       const faseTexto = matchFase[1].trim();
+       if (!faseTexto) {
+         return {
+           resposta: '⚠️ Informe a fase desejada após o comando. Ex: "fase acabamento".',
+           etapaNova: 'ver_tarefas'
+         };
+       }
+
+       colaborador.tempFiltroTarefaFase = faseTexto.toLowerCase();
+       await colaborador.save();
+       return await estadoVerTarefas(colaborador);
+     }
+
+     if (['limpar filtros', 'limpar filtro', 'sem filtros', 'sem filtro', 'todos'].includes(cmd)) {
+       colaborador.tempFiltroTarefaAndar = undefined;
+       colaborador.tempFiltroTarefaFase = undefined;
+       await colaborador.save();
+       return await estadoVerTarefas(colaborador);
+     }
+
+     if (['filtro', 'filtros'].includes(cmd)) {
+       const textoFiltros = filtrosAtivos.length
+         ? `Filtros ativos: ${filtrosAtivos.join(' | ')}`
+         : 'Nenhum filtro aplicado.';
+
+       return {
+         resposta: `🎯 ${textoFiltros}\n\nUse comandos como:\n• "andar 2"\n• "fase acabamento"\n• "limpar filtros"`,
+         etapaNova: 'ver_tarefas'
+       };
+     }
      
      // ✅ NOVO: Comando "resumo" - Estatísticas da obra
-     if (cmd === 'resumo') {
-       const problemasAbertos = await Problema.countDocuments({ 
-         obra: obraId, 
-         status: { $ne: 'resolvido' } 
-       });
-       
-       const stats = {
-         total: todasTarefas.length,
-         pendentes: todasTarefas.filter(t => t.status === 'pendente').length,
-         andamento: todasTarefas.filter(t => t.status === 'em_andamento').length,
-         concluidas: todasTarefas.filter(t => t.status === 'concluida').length,
-         problemas: problemasAbertos
-       };
-       
-       const progresso = stats.total > 0 ? Math.round((stats.concluidas / stats.total) * 100) : 0;
-       const progressBar = '█'.repeat(Math.floor(progresso / 10)) + '░'.repeat(10 - Math.floor(progresso / 10));
-       
-       return {
-         resposta: `📊 *RESUMO DA OBRA*
+    if (cmd === 'resumo') {
+      const problemasAbertos = await Problema.countDocuments({
+        obra: obraId,
+        status: { $ne: 'resolvido' }
+      });
+
+      const stats = {
+        total: tarefasFiltradas.length,
+        pendentes: tarefasFiltradas.filter(t => t.status === 'pendente').length,
+        andamento: tarefasFiltradas.filter(t => t.status === 'em_andamento').length,
+        concluidas: tarefasFiltradas.filter(t => t.status === 'concluida').length,
+        problemas: problemasAbertos
+      };
+
+      const progresso = stats.total > 0 ? Math.round((stats.concluidas / stats.total) * 100) : 0;
+      const progressBar = '█'.repeat(Math.floor(progresso / 10)) + '░'.repeat(10 - Math.floor(progresso / 10));
+
+      const notaFiltro = filtrosAtivos.length
+        ? `\n🎯 *Filtros ativos:* ${filtrosAtivos.join(' | ')}`
+        : '';
+
+      return {
+        resposta: `📊 *RESUMO DA OBRA*
 
 ${progressBar} ${progresso}% concluído
 
 📋 *TAREFAS:*
 ✅ Concluídas: ${stats.concluidas}
-🔄 Em andamento: ${stats.andamento}  
+🔄 Em andamento: ${stats.andamento}
 🟡 Pendentes: ${stats.pendentes}
 📊 Total: ${stats.total}
 
 ⚠️ *PROBLEMAS:*
 🔴 Abertos: ${stats.problemas}
+
+${notaFiltro}
 
 🎯 *COMANDOS:*
 - *"minhas"* - Suas tarefas pessoais
@@ -79,19 +168,20 @@ ${progressBar} ${progresso}% concluído
      }
      
      // ✅ COMANDO: "todas" - Ver todas as tarefas (sem limite)
-     if (cmd === 'todas' || cmd === 'all') {
-       const tarefasDisponiveis = todasTarefas.filter(t => 
-         t.status === 'pendente' && t.atribuidaPara.length === 0
-       );
+    if (cmd === 'todas' || cmd === 'all') {
+      const tarefasDisponiveis = tarefasFiltradas.filter(t =>
+        t.status === 'pendente' && t.atribuidaPara.length === 0
+      );
        
-       if (!tarefasDisponiveis.length) {
-         return {
-           resposta: `✅ Todas as tarefas estão atribuídas ou concluídas!
-           
+      if (!tarefasDisponiveis.length) {
+        const contextoFiltro = filtrosAtivos.length ? ' dentro dos filtros aplicados' : '';
+        return {
+          resposta: `✅ Todas as tarefas${contextoFiltro} estão atribuídas ou concluídas!
+
 Digite "resumo" para ver estatísticas gerais.`,
-           etapaNova: 'ver_tarefas'
-         };
-       }
+          etapaNova: 'ver_tarefas'
+        };
+      }
        
        let resposta = `🟢 *TODAS AS TAREFAS DISPONÍVEIS (${tarefasDisponiveis.length}):*\n\n`;
        
@@ -112,10 +202,10 @@ Digite "resumo" para ver estatísticas gerais.`,
      }
      
      // Comando "minhas" - tarefas pessoais
-     if (cmd === 'minhas') {
-       const minhasTarefas = todasTarefas.filter(t => 
-         t.atribuidaPara.some(id => id.toString() === colaborador._id.toString())
-       );
+    if (cmd === 'minhas') {
+      const minhasTarefas = tarefasFiltradas.filter(t =>
+        t.atribuidaPara.some(id => id.toString() === colaborador._id.toString())
+      );
        
        if (!minhasTarefas.length) {
          return {
@@ -168,10 +258,96 @@ Digite "resumo" para ver estatísticas gerais.`,
        colaborador.tempTarefasIds = minhasTarefas.map(t => t._id.toString());
        await colaborador.save();
        
-       return { resposta, etapaNova: 'selecionando_minha_tarefa' };
-     }
+      return { resposta, etapaNova: 'selecionando_minha_tarefa' };
+    }
 
-     // ✅ NOVO: Comando "completo" - Relatório detalhado
+    const editarMatch = cmd.match(/^editar\s*(\d+)?$/);
+    if (editarMatch) {
+      const indice = editarMatch[1] ? parseInt(editarMatch[1], 10) - 1 : null;
+
+      if (indice === null) {
+        colaborador.tempOperacaoTarefa = 'editar';
+        await colaborador.save();
+
+        return {
+          resposta: '✏️ Para editar, liste as tarefas com "todas" ou "minhas" e depois digite "editar 1" (por exemplo).',
+          etapaNova: 'ver_tarefas'
+        };
+      }
+
+      if (!colaborador.tempTarefasIds || indice < 0 || indice >= colaborador.tempTarefasIds.length) {
+        return {
+          resposta: '⚠️ Antes de editar, liste as tarefas com "todas" ou "minhas" para gerar a numeração correta.',
+          etapaNova: 'ver_tarefas'
+        };
+      }
+
+      const tarefaId = colaborador.tempTarefasIds[indice];
+      const tarefa = await Tarefa.findById(tarefaId);
+
+      if (!tarefa) {
+        colaborador.tempTarefasIds = undefined;
+        await colaborador.save();
+
+        return {
+          resposta: '❌ Não encontrei essa tarefa. Liste novamente com "todas".',
+          etapaNova: 'ver_tarefas'
+        };
+      }
+
+      colaborador.tempTarefaSelecionadaId = tarefaId;
+      colaborador.etapaCadastro = 'editando_tarefa';
+      colaborador.subEstado = 'editando_tarefa_menu';
+      colaborador.tempOperacaoTarefa = undefined;
+      await colaborador.save();
+
+      return await estadoEditandoTarefa(colaborador, '__iniciar__');
+    }
+
+    const excluirMatch = cmd.match(/^(excluir|deletar|apagar)\s*(\d+)?$/);
+    if (excluirMatch) {
+      const indice = excluirMatch[2] ? parseInt(excluirMatch[2], 10) - 1 : null;
+
+      if (indice === null) {
+        colaborador.tempOperacaoTarefa = 'excluir';
+        await colaborador.save();
+
+        return {
+          resposta: '🗑️ Para excluir, liste as tarefas com "todas" ou "minhas" e depois digite "excluir 1" (por exemplo).',
+          etapaNova: 'ver_tarefas'
+        };
+      }
+
+      if (!colaborador.tempTarefasIds || indice < 0 || indice >= colaborador.tempTarefasIds.length) {
+        return {
+          resposta: '⚠️ Liste as tarefas primeiro com "todas" ou "minhas" para ver os números disponíveis.',
+          etapaNova: 'ver_tarefas'
+        };
+      }
+
+      const tarefaId = colaborador.tempTarefasIds[indice];
+      const tarefa = await Tarefa.findById(tarefaId);
+
+      if (!tarefa) {
+        colaborador.tempTarefasIds = undefined;
+        await colaborador.save();
+
+        return {
+          resposta: '❌ Tarefa não encontrada. Liste novamente com "todas".',
+          etapaNova: 'ver_tarefas'
+        };
+      }
+
+      colaborador.tempTarefaSelecionadaId = tarefaId;
+      colaborador.etapaCadastro = 'excluindo_tarefa';
+      colaborador.subEstado = undefined;
+      colaborador.tempOperacaoTarefa = undefined;
+      await colaborador.save();
+
+      return await estadoExcluindoTarefa(colaborador, '');
+    }
+
+    // ✅ NOVO: Comando "completo" - Relatório detalhado
 if (cmd === 'completo') {
   const problemasDetalhados = await Problema.find({ obra: obraId })
     .populate('relator', 'nome')
@@ -182,7 +358,7 @@ if (cmd === 'completo') {
   
   // ✅ AGRUPAR TAREFAS POR ANDAR
   const tarefasPorAndar = {};
-  todasTarefas.forEach(tarefa => {
+  tarefasFiltradas.forEach(tarefa => {
     const andar = tarefa.andar || 0;
     if (!tarefasPorAndar[andar]) {
       tarefasPorAndar[andar] = [];
@@ -270,10 +446,10 @@ if (cmd === 'completo') {
   
   // ✅ RESUMO FINAL
   const stats = {
-    total: todasTarefas.length,
-    concluidas: todasTarefas.filter(t => t.status === 'concluida').length,
-    andamento: todasTarefas.filter(t => t.status === 'em_andamento').length,
-    pendentes: todasTarefas.filter(t => t.status === 'pendente').length
+    total: tarefasFiltradas.length,
+    concluidas: tarefasFiltradas.filter(t => t.status === 'concluida').length,
+    andamento: tarefasFiltradas.filter(t => t.status === 'em_andamento').length,
+    pendentes: tarefasFiltradas.filter(t => t.status === 'pendente').length
   };
   
   const problemasAbertos = problemasDetalhados.filter(p => p.status !== 'resolvido').length;
@@ -310,9 +486,9 @@ if (cmd === 'completo') {
          }).sort({ andar: 1, unidade: 1 });
        } else {
          // Usar apenas as 8 primeiras (comportamento padrão)
-         tarefasParaSelecao = todasTarefas.filter(t => 
-           t.status === 'pendente' && t.atribuidaPara.length === 0
-         ).slice(0, 8);
+        tarefasParaSelecao = tarefasFiltradas.filter(t =>
+          t.status === 'pendente' && t.atribuidaPara.length === 0
+        ).slice(0, 8);
        }
        
        if (indice >= 0 && indice < tarefasParaSelecao.length) {
@@ -362,8 +538,8 @@ Digite "todas" para ver tarefas atualizadas.`,
          };
        } else {
          const maxIndice = colaborador.tempTarefasIds ? 
-           colaborador.tempTarefasIds.length : 
-           Math.min(8, todasTarefas.filter(t => t.status === 'pendente' && t.atribuidaPara.length === 0).length);
+          colaborador.tempTarefasIds.length :
+          Math.min(8, tarefasFiltradas.filter(t => t.status === 'pendente' && t.atribuidaPara.length === 0).length);
            
          return {
            resposta: `❌ Número inválido. Digite entre 1 e ${maxIndice}.
@@ -375,9 +551,18 @@ Digite "todas" para ver tarefas atualizadas.`,
      }
    }
 
-   // ✅ AGRUPAR POR ANDAR (VISÃO GERAL)
-   const tarefasPorAndar = {};
-   todasTarefas.forEach(tarefa => {
+  if (!tarefasFiltradas.length && filtrosAtivos.length) {
+    return {
+      resposta: `📭 Nenhuma tarefa encontrada para ${filtrosAtivos.join(' | ')}.
+
+Use "limpar filtros" para voltar a ver todas as tarefas.`,
+      etapaNova: 'ver_tarefas'
+    };
+  }
+
+  // ✅ AGRUPAR POR ANDAR (VISÃO GERAL)
+  const tarefasPorAndar = {};
+  tarefasFiltradas.forEach(tarefa => {
      const andar = tarefa.andar || 'Sem andar';
      if (!tarefasPorAndar[andar]) {
        tarefasPorAndar[andar] = { total: 0, concluidas: 0, andamento: 0, disponiveis: 0 };
@@ -395,12 +580,16 @@ Digite "todas" para ver tarefas atualizadas.`,
    });
 
    // ✅ TAREFAS DISPONÍVEIS PARA PEGAR
-   const tarefasDisponiveis = todasTarefas.filter(t => 
-     t.status === 'pendente' && t.atribuidaPara.length === 0
-   );
+  const tarefasDisponiveis = tarefasFiltradas.filter(t =>
+    t.status === 'pendente' && t.atribuidaPara.length === 0
+  );
    
    // ✅ GERAR RESPOSTA PRINCIPAL
    let resposta = `📋 *TAREFAS DA OBRA*\n\n`;
+
+   if (filtrosAtivos.length) {
+     resposta += `🎯 *Filtros ativos:* ${filtrosAtivos.join(' | ')}\n\n`;
+   }
    
    // Resumo por andar
    resposta += `🏢 *RESUMO POR ANDAR:*\n`;
@@ -434,15 +623,25 @@ Digite "todas" para ver tarefas atualizadas.`,
      
      resposta += `\n🔢 Digite o número para PEGAR uma tarefa`;
    } else {
-     resposta += `\n✅ Todas as tarefas estão atribuídas ou concluídas!`;
+     const textoFiltro = filtrosAtivos.length ? ' com os filtros atuais' : '';
+     resposta += `\n✅ Todas as tarefas${textoFiltro} estão atribuídas ou concluídas!`;
    }
-   
+
    resposta += `\n\n🎯 *COMANDOS:*`;
    resposta += `\n• *"minhas"* - Suas tarefas em andamento`;
    resposta += `\n• *"todas"* - Ver TODAS as tarefas disponíveis`;
    resposta += `\n• *"resumo"* - Estatísticas gerais da obra`;
    resposta += `\n• *"5"* - Criar nova tarefa`;
    resposta += `\n• *"menu"* - Voltar ao menu`;
+   resposta += `\n• *"andar 2"* ou *"fase acabamento"* - Aplicar filtros`;
+   resposta += `\n• *"editar 3"* - Ajustar dados da tarefa 3`;
+   resposta += `\n• *"excluir 3"* - Remover a tarefa 3`;
+
+   if (colaborador.tempOperacaoTarefa === 'editar') {
+     resposta += `\n✏️ Você pediu para editar uma tarefa. Liste-as com "todas" ou "minhas" e digite "editar 1" para começar.`;
+   } else if (colaborador.tempOperacaoTarefa === 'excluir') {
+     resposta += `\n🗑️ Você pediu para excluir uma tarefa. Liste-as e use "excluir 1" para confirmar.`;
+   }
 
    return {
      resposta,
@@ -461,7 +660,7 @@ Digite "todas" para ver tarefas atualizadas.`,
 // ✅ FUNÇÃO AUXILIAR: Calcular tempo decorrido
 function calcularTempoDecorrido(dataInicio) {
  if (!dataInicio) return 'tempo indeterminado';
- 
+
  const agora = new Date();
  const inicio = new Date(dataInicio);
  const diffMs = agora - inicio;
@@ -476,4 +675,12 @@ function calcularTempoDecorrido(dataInicio) {
  } else {
    return `${horas}h${minutos}min`;
  }
+}
+
+function capitalizar(texto = '') {
+  return texto
+    .split(' ')
+    .filter(Boolean)
+    .map(parte => parte.charAt(0).toUpperCase() + parte.slice(1))
+    .join(' ');
 }

@@ -13,11 +13,14 @@ module.exports = async function estadoMenu(colaborador, mensagem) {
   let resposta = '';
   let etapaNova = colaborador.etapaCadastro;
 
+  const entrada = (mensagem || '').toString().trim();
+  const comando = entrada.toLowerCase();
+
   // Obter nome do colaborador para personalização
   const nomeColaborador = colaborador.nome ? `${colaborador.nome}` : '';
   const saudacao = nomeColaborador ? `Olá, ${nomeColaborador}!` : 'Olá!';
 
-  switch (mensagem) {
+  switch (comando) {
     case '1':
       resposta = `📝 NOVA OBRA
 
@@ -39,6 +42,10 @@ Exemplo: ABC123`;
       break;
 
     case '3':
+    case 't':
+    case 'tarefas':
+      colaborador.tempOperacaoTarefa = undefined;
+      await colaborador.save();
       return await estadoVerTarefas(colaborador);
 
     case '4':
@@ -99,6 +106,20 @@ ${saudacao} Vamos cadastrar uma tarefa passo a passo.
       etapaNova = 'criando_tarefa_titulo';
       break;
 
+    case 'e':
+    case 'editar':
+    case 'edit':
+      colaborador.tempOperacaoTarefa = 'editar';
+      await colaborador.save();
+      return await estadoVerTarefas(colaborador);
+
+    case 'd':
+    case 'deletar':
+    case 'excluir':
+      colaborador.tempOperacaoTarefa = 'excluir';
+      await colaborador.save();
+      return await estadoVerTarefas(colaborador);
+
     case '6':
       resposta = `👷‍♂️ ADICIONAR COLABORADOR
 
@@ -126,8 +147,10 @@ ${saudacao} Conte-nos o que está acontecendo.
       colaborador.subEstado = 'descricao';  // Já define como 'descricao' diretamente
       etapaNova = 'relatando_problema_descricao';
       break;
-      
+
     case '10':
+    case 'g':
+    case 'gerenciar problemas':
       colaborador.subEstadoProblema = 'listar';
       return await estadoVerProblemas(colaborador);
       
@@ -135,62 +158,21 @@ ${saudacao} Conte-nos o que está acontecendo.
     case 'resumo':
       // Usar a nova função gerarResumoContextual em vez de gerarResumoParaUsuario
       const resumo = await gerarResumoContextual(colaborador, 'menu');
-      resposta = `📱 MENU PRINCIPAL DO STARTIA
-
-${resumo}
-
-O que você deseja fazer hoje?
-
-📋 OBRAS
-1️⃣ Criar nova obra
-2️⃣ Entrar em obra existente
-
-⏱️ SEU DIA DE TRABALHO
-3️⃣ Ver minhas tarefas pendentes
-4️⃣ Registrar entrada/saída na obra
-
-👷‍♂️ GERENCIAMENTO
-5️⃣ Cadastrar nova tarefa
-6️⃣ Adicionar colaborador
-7️⃣ Ver equipe atual da obra
-
-⚠️ PROBLEMAS
-9️⃣ Relatar um problema
-🔟 Ver problemas reportados
-
-ℹ️ Digite 8️⃣ para conhecer mais sobre o StartIA`;
+      resposta = montarMenuPrincipal(saudacao, resumo);
       break;
 
     default:
       // Usar a nova função gerarResumoContextual em vez de gerarResumoParaUsuario
       const resumoPadrao = await gerarResumoContextual(colaborador, 'menu');
-      resposta = `📱 MENU PRINCIPAL DO STARTIA
-
-${saudacao}
-${resumoPadrao}
-
-O que você deseja fazer hoje?
-
-📋 OBRAS
-1️⃣ Criar nova obra
-2️⃣ Entrar em obra existente
-
-⏱️ SEU DIA DE TRABALHO
-3️⃣ Ver minhas tarefas pendentes
-4️⃣ Registrar entrada/saída na obra
-
-👷‍♂️ GERENCIAMENTO
-5️⃣ Cadastrar nova tarefa
-6️⃣ Adicionar colaborador
-7️⃣ Ver equipe atual da obra
-
-⚠️ PROBLEMAS
-9️⃣ Relatar um problema
-🔟 Ver problemas reportados
-
-ℹ️ Digite 8️⃣ para conhecer mais sobre o StartIA`;
+      resposta = montarMenuPrincipal(saudacao, resumoPadrao);
       break;
   }
 
   return { resposta, etapaNova };
 };
+
+function montarMenuPrincipal(saudacao, resumo) {
+  const saudacaoTexto = saudacao ? `${saudacao}\n` : '';
+
+  return `📱 MENU PRINCIPAL DO STARTIA\n\n${saudacaoTexto}${resumo}\n\n🏗️ *OBRAS*\n1️⃣ Criar nova obra\n2️⃣ Entrar em obra existente\n\n🛠️ *TAREFAS*\n3️⃣ Ver e filtrar tarefas (atalho: T)\n5️⃣ Cadastrar nova tarefa (atalho: N)\n✏️ Digite *E* para editar tarefas existentes\n🗑️ Digite *D* para excluir tarefas concluídas ou incorretas\n\n⏱️ *PRESENÇA*\n4️⃣ Registrar entrada/saída na obra\n\n👥 *EQUIPE*\n6️⃣ Adicionar colaborador\n7️⃣ Ver equipe atual da obra\n\n⚠️ *PROBLEMAS*\n9️⃣ Relatar um problema\n🔟 Ver e gerenciar problemas (atalho: G)\n\nℹ️ Digite 8️⃣ para conhecer mais sobre o StartIA\n💡 Digite "resumo" para ver seu status atual.`;
+}

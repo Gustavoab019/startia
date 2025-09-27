@@ -2,6 +2,8 @@
 
 const Tarefa = require('../../../domains/tarefa/tarefa.model');
 const Problema = require('../../../domains/problema/problema.model');
+const estadoEditandoTarefa = require('./estadoEditandoTarefa');
+const estadoExcluindoTarefa = require('./estadoExcluindoTarefa');
 
 module.exports = async function estadoGerenciandoTarefa(colaborador, mensagem) {
  try {
@@ -97,16 +99,16 @@ Tente novamente ou digite "0" para voltar.`,
          etapaNova: 'ver_tarefas'
        };
 
-     case '4':
-       // ✅ NOVO: Ver problemas desta tarefa
-       try {
-         const problemas = await Problema.find({ tarefa: tarefa._id })
-           .populate('relator', 'nome')
+    case '4':
+      // ✅ NOVO: Ver problemas desta tarefa
+      try {
+        const problemas = await Problema.find({ tarefa: tarefa._id })
+          .populate('relator', 'nome')
            .sort({ createdAt: -1 });
          
          if (problemas.length === 0) {
-           return {
-             resposta: `📋 *${tarefa.titulo} - ${tarefa.unidade}*
+          return {
+            resposta: `📋 *${tarefa.titulo} - ${tarefa.unidade}*
 
 ✅ Nenhum problema reportado para esta tarefa.
 
@@ -115,9 +117,11 @@ Tente novamente ou digite "0" para voltar.`,
 2️⃣ Reportar problema
 3️⃣ Ver mais tarefas
 4️⃣ Ver problemas desta tarefa
+5️⃣ Editar informações da tarefa
+6️⃣ Excluir tarefa
 0️⃣ Voltar ao menu`,
-             etapaNova: 'gerenciando_tarefa_ativa'
-           };
+            etapaNova: 'gerenciando_tarefa_ativa'
+          };
          }
          
          let listaProblemas = `📋 *${tarefa.titulo} - ${tarefa.unidade}*\n\n⚠️ *PROBLEMAS REPORTADOS (${problemas.length}):*\n\n`;
@@ -141,6 +145,8 @@ Tente novamente ou digite "0" para voltar.`,
 2️⃣ Reportar novo problema
 3️⃣ Ver mais tarefas
 4️⃣ Atualizar lista de problemas
+5️⃣ Editar informações da tarefa
+6️⃣ Excluir tarefa
 0️⃣ Voltar ao menu`;
          
          return {
@@ -157,15 +163,34 @@ Tente novamente ou digite "0" para voltar.`,
 1️⃣ Marcar como concluída
 2️⃣ Reportar problema
 3️⃣ Ver mais tarefas
+5️⃣ Editar informações da tarefa
+6️⃣ Excluir tarefa
 0️⃣ Voltar ao menu`,
            etapaNova: 'gerenciando_tarefa_ativa'
          };
-       }
+      }
 
-     case '0':
-     case 'menu':
-       // ✅ VOLTAR AO MENU (manter tarefa ativa)
-       return {
+    case '5':
+    case 'editar':
+    case 'editar tarefa':
+      colaborador.etapaCadastro = 'editando_tarefa';
+      colaborador.subEstado = 'editando_tarefa_menu';
+      await colaborador.save();
+      return await estadoEditandoTarefa(colaborador, '__iniciar__');
+
+    case '6':
+    case 'excluir':
+    case 'deletar':
+    case 'apagar':
+      colaborador.etapaCadastro = 'excluindo_tarefa';
+      colaborador.subEstado = undefined;
+      await colaborador.save();
+      return await estadoExcluindoTarefa(colaborador, '');
+
+    case '0':
+    case 'menu':
+      // ✅ VOLTAR AO MENU (manter tarefa ativa)
+      return {
          resposta: `🔙 Voltando ao menu principal...
 
 💡 Sua tarefa "${tarefa.titulo} - ${tarefa.unidade}" continua em andamento.
@@ -204,28 +229,32 @@ Digite "minhas" para voltar a ela.`,
 2️⃣ Reportar problema
 3️⃣ Ver mais tarefas
 4️⃣ Ver problemas desta tarefa
+5️⃣ Editar informações da tarefa
+6️⃣ Excluir tarefa
 0️⃣ Voltar ao menu`,
          etapaNova: 'gerenciando_tarefa_ativa'
        };
 
      default:
        // ✅ COMANDO NÃO RECONHECIDO
-       return {
-         resposta: `❓ *COMANDO NÃO RECONHECIDO*
+      return {
+        resposta: `❓ *COMANDO NÃO RECONHECIDO*
 
 Você está gerenciando a tarefa:
 📋 ${tarefa.titulo} - ${tarefa.unidade}
 
 🎯 *Opções disponíveis:*
 1️⃣ Marcar como concluída
-2️⃣ Reportar problema  
+2️⃣ Reportar problema
 3️⃣ Ver mais tarefas
 4️⃣ Ver problemas desta tarefa
+5️⃣ Editar informações da tarefa
+6️⃣ Excluir tarefa
 0️⃣ Voltar ao menu
 
 💡 Digite "status" para ver detalhes completos da tarefa.`,
-         etapaNova: 'gerenciando_tarefa_ativa'
-       };
+        etapaNova: 'gerenciando_tarefa_ativa'
+      };
    }
 
  } catch (error) {
